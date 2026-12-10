@@ -11,30 +11,23 @@ public class Worker : BackgroundService
     private readonly BleepingComputerScraper _scraper;
     private readonly ILogger<Worker> _logger;
     private readonly IDbContextFactory<ByteBriefContext> _dbContextFactory;
-    private readonly IConfiguration _configuration;
+    private readonly GeminiIntegration _gemini;
 
-    public Worker(BleepingComputerScraper scraper, ILogger<Worker> logger, IDbContextFactory<ByteBriefContext> dbContextFactory, IConfiguration configuration)
+    public Worker(
+        BleepingComputerScraper scraper, 
+        ILogger<Worker> logger,
+        IDbContextFactory<ByteBriefContext> dbContextFactory, 
+        GeminiIntegration gemini)
     {
+        _gemini = gemini;
         _scraper = scraper;
         _logger = logger;
         _dbContextFactory = dbContextFactory;
-        _configuration = configuration;
+
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-
-        var bleepingComputerArticles = await _scraper.ScrapeNewArticlesAsync();
-        _logger.LogInformation("Bleeping computer scrapped: {newsCount} articles at: {time}", bleepingComputerArticles.Count(), DateTimeOffset.Now);
-        
-        var apiKey = _configuration.GetValue<string>("Gemini:apiKey") ?? String.Empty;
-        var geminiAPI = new GeminiIntegration(apiKey);
-
-        await geminiAPI.enrichArticleWithAIAsynch(bleepingComputerArticles);
-        foreach(var article in bleepingComputerArticles)
-        {
-            Console.WriteLine("Article: "+ article.Title + "\nSummary: " + article.Summary + "\n" + "Score: " + article.Score + "\n");
-        }
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -42,6 +35,23 @@ public class Worker : BackgroundService
             {
                 _logger.LogInformation("Worker running at: {time}", DateTimeOffset.Now);
             }
+            try
+            {
+                var bleepingComputerArticles = await _scraper.ScrapeNewArticlesAsync();
+                _logger.LogInformation("Bleeping computer scrapped: {newsCount} articles at: {time}", bleepingComputerArticles.Count(), DateTimeOffset.Now);
+                
+                await _gemini.enrichArticleWithAIAsynch(bleepingComputerArticles);
+                foreach(var article in bleepingComputerArticles)
+                {
+                    Console.WriteLine("Article: "+ article.Title + "\nSummary: " + article.Summary + "\n" + "Score: " + article.Score + "\n");
+                }
+
+                
+            }catch(Exception err)
+            {
+                _logger.LogError(err, "Error during worker cycle");
+            }
+            
             await Task.Delay(TimeSpan.FromHours(24), stoppingToken);
         }
     }
