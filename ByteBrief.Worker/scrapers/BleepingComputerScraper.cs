@@ -3,6 +3,8 @@ namespace ByteBrief.Worker.scrapers;
 using System.ComponentModel.DataAnnotations;
 using ByteBrief.Worker.models;
 using HtmlAgilityPack;
+using System.Net;
+using System.Xml.Linq;
 
 public class BleepingComputerScraper
 {
@@ -16,84 +18,49 @@ public class BleepingComputerScraper
     public async Task<List<NewsArticle>> ScrapeNewArticlesAsync()
     {
         var news = new List<NewsArticle>();
+        string feedUrl = "https://www.bleepingcomputer.com/feed/";
 
-        String source = "https://www.bleepingcomputer.com/";
-        var mainPageHtml = await _httpClient.GetStringAsync(source);
+        var rssXml = await _httpClient.GetStringAsync(feedUrl);
+        var xmlDoc = XDocument.Parse(rssXml);
 
-        var htmlDocument = new HtmlDocument();
-        htmlDocument.LoadHtml(mainPageHtml);
+        XNamespace contentNs = "http://purl.org/rss/1.0/modules/content/";
+        var items = xmlDoc.Descendants("item");
 
-        var newsContainer = htmlDocument.DocumentNode.SelectNodes("//div[@class='bc_latest_news_text']");
-        var newsLinks = new List<String>();
-
-        if(newsContainer != null)
+        foreach (var item in items)
         {
-            foreach(var container in newsContainer)
-            {
-                if(newsLinks.Count() < 5)
-                {
-                    var categoryNode = container.SelectSingleNode(".//div[@class='bc_latest_news_category']")
-                                            ?? container.SelectSingleNode(".//span[@class='bc_news_cat']");
-                    
-                    String categoryText = categoryNode?.InnerText.Trim().ToLower() ?? String.Empty;
+            if (news.Count >= 5) break;
 
-                    if (String.IsNullOrEmpty(categoryText) || categoryText.Contains("deals")) continue;
+            var categories = item.Elements("category")
+                .Select(c => c.Value.Trim().ToLower())
+                .ToList();
 
-                    var linkNode = container.SelectSingleNode(".//h4/a");
-                    if(linkNode != null)
-                    {
-                        String newsLink = linkNode.GetAttributeValue("href", String.Empty);
-                        newsLinks.Add(newsLink);
+            if (categories.Any(c => c.Contains("deals"))) continue;
 
-                    }
-                    
-                }else
-                {
-                    continue;
-                }
-            }
-        }
-    
-        if(newsLinks == null) return news;
+            string title = WebUtility.HtmlDecode(item.Element("title")?.Value.Trim() ?? string.Empty);
+            string link = item.Element("link")?.Value.Trim() ?? string.Empty;
 
-        foreach(var link in newsLinks)
-        {
-            String textContent = "";
+            string rawContent = item.Element(contentNs + "encoded")?.Value
+                             ?? item.Element("description")?.Value
+                             ?? string.Empty;
 
-            var newsPageHtml = await _httpClient.GetStringAsync(link);
+            var htmlDoc = new HtmlDocument();
+            htmlDoc.LoadHtml(rawContent);
+            string textContent = WebUtility.HtmlDecode(htmlDoc.DocumentNode.InnerText).Trim();
 
-            var newsPageHtmlDocument = new HtmlDocument();
-            newsPageHtmlDocument.LoadHtml(newsPageHtml);
-
-            String title = newsPageHtmlDocument.DocumentNode.SelectSingleNode("//div[@class='article_section']/h1") 
-            ?.InnerText
-            .Trim()
-            ?? String.Empty;
-
-            var newsParagraphs = newsPageHtmlDocument.DocumentNode.SelectNodes("//div[@class='articleBody']/p");
-
-            if(newsParagraphs != null)
-            {
-                foreach(var paragraph in newsParagraphs)
-                {
-                    textContent += paragraph.InnerText.Trim() ?? String.Empty;
-                    textContent += "\n";
-                }
-            }
+            if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(link))
+                continue;
 
             news.Add(new NewsArticle
             {
+                Id = Guid.NewGuid(),
                 Title = title,
-                Id = new Guid(),
                 Url = link,
-                Source = source,
+                Source = "BleepingComputer",
                 TextContent = textContent,
                 Score = 0,
                 DateFetched = DateOnly.FromDateTime(DateTime.Now),
-                Status = NewsStatus.Pending,
-            
+                Status = NewsStatus.Pending
             });
-
         }
 
         return news;
