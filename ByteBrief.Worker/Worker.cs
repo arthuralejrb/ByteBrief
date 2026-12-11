@@ -1,8 +1,8 @@
 using ByteBrief.Worker.data;
 using ByteBrief.Worker.integrations;
+using ByteBrief.Worker.models;
 using ByteBrief.Worker.scrapers;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Internal;
 
 namespace ByteBrief.Worker;
 
@@ -40,12 +40,46 @@ public class Worker : BackgroundService
                 var bleepingComputerArticles = await _scraper.ScrapeNewArticlesAsync();
                 _logger.LogInformation("Bleeping computer scrapped: {newsCount} articles at: {time}", bleepingComputerArticles.Count(), DateTimeOffset.Now);
                 
-                await _gemini.enrichArticleWithAIAsynch(bleepingComputerArticles);
+                using var context =  await _dbContextFactory.CreateDbContextAsync(stoppingToken);
+                
+                var scrapedUrls = bleepingComputerArticles.
+                Select(a => a.Url)
+                .ToList();
+
+                var existingUrls = await context.NewsArticles.
+                Where(a => scrapedUrls.Contains(a.Url))
+                .Select(a => a.Url)
+                .ToListAsync(stoppingToken);
+
+                var newsArticles = new List<NewsArticle>();
                 foreach(var article in bleepingComputerArticles)
                 {
-                    Console.WriteLine("Article: "+ article.Title + "\nSummary: " + article.Summary + "\n" + "Score: " + article.Score + "\n");
+                    if(!existingUrls.Contains(article.Url))
+                    {
+                        newsArticles.Add(article);
+                    }
+
                 }
 
+                if(newsArticles.Count == 0)
+                {
+                    _logger.LogInformation("No recent news!");
+                
+                }else
+                {
+                    await _gemini.enrichArticleWithAIAsynch(newsArticles);
+                   
+                    foreach(var article in newsArticles)
+                    {
+                        Console.WriteLine("Article: "+ article.Title + "\nSummary: " + article.Summary + "\n" + "Score: " + article.Score + "\n");
+                    
+                    }
+
+                    await context.NewsArticles.AddRangeAsync(newsArticles);
+                    await context.SaveChangesAsync();
+                    _logger.LogInformation($"{newsArticles.Count} new articles saved!");
+                
+                }   
                 
             }catch(Exception err)
             {
