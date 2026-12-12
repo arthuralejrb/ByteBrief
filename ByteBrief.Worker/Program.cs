@@ -21,10 +21,21 @@ builder.Services.AddSingleton(sp =>
     var apiKey = config["Gemini:apiKey"];
 
     if (string.IsNullOrWhiteSpace(apiKey))
-        throw new InvalidOperationException("Chave 'Gemini:apiKey' não encontrada na configuração.");
+        throw new InvalidOperationException("key 'Gemini:apiKey' not found in configuration.");
 
     return new GeminiIntegration(apiKey);
     
+});
+
+builder.Services.AddHttpClient<TelegramIntegration>((sp, client) =>
+{
+    var config = sp.GetRequiredService<IConfiguration>();
+    var botToken = config["Telegram:token"];
+
+    if(string.IsNullOrEmpty(botToken))
+        throw new InvalidOperationException("Token 'Telegram:token' not found in configuration");
+        
+    client.BaseAddress = new Uri($"https://api.telegram.org/bot{botToken}/");
 });
 
 var host = builder.Build();

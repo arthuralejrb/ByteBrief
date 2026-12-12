@@ -12,17 +12,21 @@ public class Worker : BackgroundService
     private readonly ILogger<Worker> _logger;
     private readonly IDbContextFactory<ByteBriefContext> _dbContextFactory;
     private readonly GeminiIntegration _gemini;
+    private readonly TelegramIntegration _telegram;
+
 
     public Worker(
         BleepingComputerScraper scraper, 
         ILogger<Worker> logger,
         IDbContextFactory<ByteBriefContext> dbContextFactory, 
-        GeminiIntegration gemini)
+        GeminiIntegration gemini,
+        TelegramIntegration telegram)
     {
         _gemini = gemini;
         _scraper = scraper;
         _logger = logger;
         _dbContextFactory = dbContextFactory;
+        _telegram = telegram;
 
     }
 
@@ -37,6 +41,7 @@ public class Worker : BackgroundService
             }
             try
             {
+                // scrapping for the news articles
                 var bleepingComputerArticles = await _scraper.ScrapeNewArticlesAsync();
                 _logger.LogInformation("Bleeping computer scrapped: {newsCount} articles at: {time}", bleepingComputerArticles.Count(), DateTimeOffset.Now);
                 
@@ -75,12 +80,40 @@ public class Worker : BackgroundService
                     
                     }
 
+                    //saving the articles in the database
                     await context.NewsArticles.AddRangeAsync(newsArticles);
                     await context.SaveChangesAsync();
+                
                     _logger.LogInformation($"{newsArticles.Count} new articles saved!");
                 
                 }   
-                
+
+
+                var articlesMessage = await context.NewsArticles.
+                Where(a => a.Status == NewsStatus.Summarized).
+                ToListAsync();
+
+                if(articlesMessage.Count == 0)
+                {
+                    _logger.LogInformation("No summarized articles to send!");    
+
+                }else
+                {
+                    await _telegram.SendMessageAsync(articlesMessage, stoppingToken);
+                    _logger.LogInformation("Telegram message sent!");
+
+                    foreach(var article in articlesMessage)
+                    {
+                        article.Status = NewsStatus.Sent;
+                        article.DateSent = DateOnly.FromDateTime(DateTime.Now);
+
+                    }
+
+                    await context.SaveChangesAsync();
+                    
+                }
+
+
             }catch(Exception err)
             {
                 _logger.LogError(err, "Error during worker cycle");

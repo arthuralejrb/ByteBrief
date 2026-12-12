@@ -411,3 +411,4 @@ obj/
 # End of https://www.toptal.com/developers/gitignore/api/dotnetcore,csharp
 /ByteBrief.Worker/appsettings.json
 /ByteBrief.Worker/Delevopment.json
+/ByteBrief.Worker/data/queries.sql

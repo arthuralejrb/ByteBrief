@@ -1,6 +1,5 @@
 namespace ByteBrief.Worker.scrapers;
 
-using System.ComponentModel.DataAnnotations;
 using ByteBrief.Worker.models;
 using HtmlAgilityPack;
 using System.Net;
